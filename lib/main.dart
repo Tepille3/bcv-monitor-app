@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'models/rate_models.dart';
 import 'services/rate_service.dart';
+import 'services/update_service.dart';
 import 'utils/number_utils.dart';
 
 void main() {
@@ -97,6 +98,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final UpdateService _updateService = UpdateService();
   RateSnapshot? _snapshot;
   RateEntry? _selectedEntry;
   CurrencyType _currency = CurrencyType.usd;
@@ -118,6 +120,9 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _lastVenezuelaDay = venezuelaDateKey();
     _bootstrap();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkForAppUpdate();
+    });
     _refreshTimer = Timer.periodic(
       const Duration(hours: 1),
       (_) => _refreshRates(),
@@ -149,6 +154,19 @@ class _HomePageState extends State<HomePage> {
       });
     }
     await _refreshRates();
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final update = await _updateService.checkForUpdate();
+    if (update == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _UpdateDialog(
+        updateInfo: update,
+        updateService: _updateService,
+      ),
+    );
   }
 
   Future<void> _refreshRates() async {
@@ -1017,6 +1035,158 @@ class _AmountInput extends StatelessWidget {
                 icon: const Icon(Icons.copy_rounded, size: 18),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UpdateDialog extends StatefulWidget {
+  const _UpdateDialog({
+    required this.updateInfo,
+    required this.updateService,
+  });
+
+  final AppUpdateInfo updateInfo;
+  final UpdateService updateService;
+
+  @override
+  State<_UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<_UpdateDialog> {
+  bool _downloading = false;
+  double _progress = 0;
+  int _receivedBytes = 0;
+  int _totalBytes = 0;
+  String? _error;
+
+  String _formatMb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
+
+  Future<void> _startUpdate() async {
+    setState(() {
+      _downloading = true;
+      _progress = 0;
+      _receivedBytes = 0;
+      _totalBytes = widget.updateInfo.apkSizeBytes;
+      _error = null;
+    });
+
+    try {
+      final result = await widget.updateService.downloadAndInstall(
+        widget.updateInfo,
+        onProgress: (progress, received, total) {
+          if (!mounted) return;
+          setState(() {
+            _progress = progress;
+            _receivedBytes = received;
+            _totalBytes = total;
+          });
+        },
+      );
+
+      if (!mounted) return;
+      if (result.type.name != 'done') {
+        setState(() {
+          _downloading = false;
+          _error = result.message.isNotEmpty
+              ? result.message
+              : 'No se pudo abrir el instalador.';
+        });
+      } else {
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _error = 'Error al descargar: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info = widget.updateInfo;
+    final sizeText = info.apkSizeBytes > 0
+        ? '${_formatMb(info.apkSizeBytes)} MB'
+        : 'APK';
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.system_update_rounded, color: Color(0xFF3B82F6)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Actualización ${info.tagName}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Versión actual: v${info.currentVersion}  →  Nueva: v${info.latestVersion} ($sizeText)',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          if (info.releaseNotes.isNotEmpty && !_downloading) ...[
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SingleChildScrollView(
+                child: Text(
+                  info.releaseNotes,
+                  style: const TextStyle(fontSize: 12.5, height: 1.4),
+                ),
+              ),
+            ),
+          ],
+          if (_downloading) ...[
+            const SizedBox(height: 16),
+            LinearProgressIndicator(
+              value: _totalBytes > 0 ? _progress : null,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _totalBytes > 0
+                  ? '${(_progress * 100).toStringAsFixed(0)}%  (${_formatMb(_receivedBytes)} / ${_formatMb(_totalBytes)} MB)'
+                  : 'Descargando... ${_formatMb(_receivedBytes)} MB',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 12, color: Color(0xFFEF4444)),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        if (!_downloading)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Más tarde'),
+          ),
+        FilledButton.icon(
+          onPressed: _downloading ? null : _startUpdate,
+          icon: Icon(
+            _error != null
+                ? Icons.refresh_rounded
+                : Icons.download_rounded,
+            size: 18,
+          ),
+          label: Text(
+            _downloading
+                ? 'Descargando...'
+                : (_error != null ? 'Reintentar' : 'Actualizar ahora'),
           ),
         ),
       ],
