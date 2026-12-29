@@ -1,0 +1,24 @@
+import 'package:bcv_monitor/utils/number_utils.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('parseFlexibleNumber handles Spanish and US formats', () {
+    expect(parseFlexibleNumber('1.010,56'), closeTo(1010.56, 0.001));
+    expect(parseFlexibleNumber('1,010.56'), closeTo(1010.56, 0.001));
+    expect(parseFlexibleNumber('914,0218'), closeTo(914.0218, 0.0001));
+    expect(parseFlexibleNumber('1072.55'), closeTo(1072.55, 0.001));
+  });
+
+  test('formatVeRate formats with Venezuelan separators', () {
+    expect(formatVeRate(1010.56), '1.010,56');
+    expect(formatVeRate(50.2), '50,20');
+    expect(formatVeRate(null), 'N/A');
+  });
+
+  test('formatCentsInput formats ATM-style digits', () {
+    expect(formatCentsInput(''), '');
+    expect(formatCentsInput('5'), '0,05');
+    expect(formatCentsInput('125'), '1,25');
+    expect(formatCentsInput('123456'), '1.234,56');
+  });
+}
