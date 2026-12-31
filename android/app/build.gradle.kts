@@ -47,3 +47,19 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Automatically create a versioned copy of the release APK (e.g. bcv-monitor-app-1.0.1.apk)
+// while keeping app-release.apk intact so Flutter CLI finds it cleanly.
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val apkDir = file("${rootProject.layout.buildDirectory.get().asFile}/app/outputs/flutter-apk")
+        val src = File(apkDir, "app-release.apk")
+        if (src.exists()) {
+            val version = flutter.versionName
+            val versionDir = File(apkDir, version).apply { mkdirs() }
+            val dest = File(versionDir, "bcv-monitor-app-$version.apk")
+            src.copyTo(dest, overwrite = true)
+            println("Versioned APK generated: ${dest.absolutePath}")
+        }
+    }
+}
